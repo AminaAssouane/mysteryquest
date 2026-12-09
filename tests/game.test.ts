@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   addItemToInventory,
   createInitialGameState,
+  examineItem,
   movePlayer,
   moveToRoom,
   removeItemFromInventory,
+  takeItem,
 } from "../src/game.js";
 import type { MysteryContent } from "../src/types.js";
 
@@ -17,7 +19,7 @@ const content: MysteryContent = {
       name: "Foyer",
       description: "A quiet entrance hall.",
       exits: { north: "library" },
-      itemIds: [],
+      itemIds: ["brass-key"],
       clueIds: [],
       puzzleIds: [],
       choiceIds: [],
@@ -27,13 +29,24 @@ const content: MysteryContent = {
       name: "Library",
       description: "A quiet library.",
       exits: { south: "foyer" },
-      itemIds: [],
+      itemIds: ["silver-watch"],
       clueIds: [],
       puzzleIds: [],
       choiceIds: [],
     },
   ],
-  items: [],
+  items: [
+    {
+      id: "brass-key",
+      name: "Brass Key",
+      description: "A small key with a worn handle.",
+    },
+    {
+      id: "silver-watch",
+      name: "Silver Watch",
+      description: "An ornate pocket watch stopped at midnight.",
+    },
+  ],
   clues: [],
   puzzles: [],
   choices: [],
@@ -186,4 +199,97 @@ describe("movePlayer", () => {
 
       expect(result.state.visitedRoomIds).toEqual(["foyer", "library"]);
     });
+});
+
+describe("takeItem", () => {
+  it("adds an item in the current room without mutating state", () => {
+    const state = createInitialGameState(content);
+
+    const result = takeItem(content, state, "brass-key");
+
+    expect(result.messages).toEqual(["You picked up Brass Key."]);
+    expect(result.state.inventoryItemIds).toEqual(["brass-key"]);
+    expect(result.state).not.toBe(state);
+    expect(state.inventoryItemIds).toEqual([]);
+  });
+
+  it("rejects an item that does not exist", () => {
+    const state = createInitialGameState(content);
+
+    const result = takeItem(content, state, "missing-item");
+
+    expect(result.messages).toEqual(['Item "missing-item" does not exist.']);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects an item that is not in the current room", () => {
+    const state = createInitialGameState(content);
+
+    const result = takeItem(content, state, "silver-watch");
+
+    expect(result.messages).toEqual(["Silver Watch is not in this room."]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects an item already in the inventory", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+    };
+
+    const result = takeItem(content, state, "brass-key");
+
+    expect(result.messages).toEqual(["You already have Brass Key."]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects taking items after the game is completed", () => {
+    const state = {
+      ...createInitialGameState(content),
+      status: "completed" as const,
+    };
+
+    const result = takeItem(content, state, "brass-key");
+
+    expect(result.messages).toEqual([
+      "The game is complete; you cannot take items.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+});
+
+describe("examineItem", () => {
+  it("returns an item's name and description without changing state", () => {
+    const state = createInitialGameState(content);
+
+    const result = examineItem(content, state, "brass-key");
+
+    expect(result.messages).toEqual([
+      "Brass Key: A small key with a worn handle.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects an item that does not exist", () => {
+    const state = createInitialGameState(content);
+
+    const result = examineItem(content, state, "missing-item");
+
+    expect(result.messages).toEqual(['Item "missing-item" does not exist.']);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects examination after the game is completed", () => {
+    const state = {
+      ...createInitialGameState(content),
+      status: "completed" as const,
+    };
+
+    const result = examineItem(content, state, "brass-key");
+
+    expect(result.messages).toEqual([
+      "The game is complete; you cannot examine items.",
+    ]);
+    expect(result.state).toBe(state);
+  });
 });

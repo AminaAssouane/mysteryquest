@@ -105,3 +105,79 @@ export function movePlayer(
     state: moveToRoom(state, destinationRoomId),
   };
 }
+
+export function takeItem(
+  content: MysteryContent,
+  state: GameState,
+  itemId: ItemId,
+): GameCommandResult {
+  if (state.status === "completed") {
+    return {
+      messages: ["The game is complete; you cannot take items."],
+      state,
+    };
+  }
+
+  const item = content.items.find((candidate) => candidate.id === itemId);
+  if (!item) {
+    return {
+      messages: [`Item "${itemId}" does not exist.`],
+      state,
+    };
+  }
+
+  const currentRoom = content.rooms.find(
+    (room) => room.id === state.currentRoomId,
+  );
+  if (!currentRoom) {
+    return {
+      messages: [`Current room "${state.currentRoomId}" could not be found.`],
+      state,
+    };
+  }
+
+  if (!currentRoom.itemIds.includes(itemId)) {
+    return {
+      messages: [`${item.name} is not in this room.`],
+      state,
+    };
+  }
+
+  if (state.inventoryItemIds.includes(itemId)) {
+    return {
+      messages: [`You already have ${item.name}.`],
+      state,
+    };
+  }
+
+  return {
+    messages: [`You picked up ${item.name}.`],
+    state: addItemToInventory(state, itemId),
+  };
+}
+
+export function examineItem(
+  content: MysteryContent,
+  state: GameState,
+  itemId: ItemId,
+): GameCommandResult {
+  if (state.status === "completed") {
+    return {
+      messages: ["The game is complete; you cannot examine items."],
+      state,
+    };
+  }
+
+  const item = content.items.find((candidate) => candidate.id === itemId);
+  if (!item) {
+    return {
+      messages: [`Item "${itemId}" does not exist.`],
+      state,
+    };
+  }
+
+  return {
+    messages: [`${item.name}: ${item.description}`],
+    state,
+  };
+}
