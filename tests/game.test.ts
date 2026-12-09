@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createInitialGameState, moveToRoom } from "../src/game.js";
+import {
+  addItemToInventory,
+  createInitialGameState,
+  moveToRoom,
+} from "../src/game.js";
 import type { MysteryContent } from "../src/types.js";
 
 const content: MysteryContent = {
@@ -35,6 +39,28 @@ describe("createInitialGameState", () => {
       visitedRoomIds: ["foyer"],
       storyFlags: [],
       status: "in-progress",
+    });
+  });
+
+  describe("addItemToInventory", () => {
+    it("adds the item without mutating the original state", () => {
+      const initialState = createInitialGameState(content);
+      const nextState = addItemToInventory(initialState, "brass-key");
+
+      expect(nextState.inventoryItemIds).toEqual(["brass-key"]);
+      expect(nextState).not.toBe(initialState);
+      expect(initialState.inventoryItemIds).toEqual([]);
+    });
+
+    it("does not add an item that is already in the inventory", () => {
+      const state = {
+        ...createInitialGameState(content),
+        inventoryItemIds: ["brass-key"],
+      };
+
+      expect(addItemToInventory(state, "brass-key").inventoryItemIds).toEqual([
+        "brass-key",
+      ]);
     });
   });
 
