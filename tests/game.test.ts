@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   addItemToInventory,
   createInitialGameState,
+  discoverClue,
   examineItem,
   movePlayer,
   moveToRoom,
   removeItemFromInventory,
+  solvePuzzle,
   takeItem,
 } from "../src/game.js";
 import type { MysteryContent } from "../src/types.js";
@@ -20,8 +22,8 @@ const content: MysteryContent = {
       description: "A quiet entrance hall.",
       exits: { north: "library" },
       itemIds: ["brass-key"],
-      clueIds: [],
-      puzzleIds: [],
+      clueIds: ["torn-note"],
+      puzzleIds: ["locked-desk"],
       choiceIds: [],
     },
     {
@@ -30,7 +32,7 @@ const content: MysteryContent = {
       description: "A quiet library.",
       exits: { south: "foyer" },
       itemIds: ["silver-watch"],
-      clueIds: [],
+      clueIds: ["hidden-letter"],
       puzzleIds: [],
       choiceIds: [],
     },
@@ -47,8 +49,28 @@ const content: MysteryContent = {
       description: "An ornate pocket watch stopped at midnight.",
     },
   ],
-  clues: [],
-  puzzles: [],
+  clues: [
+    {
+      id: "torn-note",
+      name: "Torn Note",
+      description: "A note with the words 'look beneath the desk'.",
+    },
+    {
+      id: "hidden-letter",
+      name: "Hidden Letter",
+      description: "A letter revealing the heirloom's hiding place.",
+    },
+  ],
+  puzzles: [
+    {
+      id: "locked-desk",
+      roomId: "foyer",
+      description: "The locked desk",
+      requiredItemId: "brass-key",
+      rewardClueIds: ["hidden-letter", "torn-note"],
+      successMessage: "The desk clicks open.",
+    },
+  ],
   choices: [],
   endings: [],
 };
@@ -289,6 +311,145 @@ describe("examineItem", () => {
 
     expect(result.messages).toEqual([
       "The game is complete; you cannot examine items.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+});
+
+describe("discoverClue", () => {
+  it("adds a clue from the current room without mutating state", () => {
+    const state = createInitialGameState(content);
+
+    const result = discoverClue(content, state, "torn-note");
+
+    expect(result.messages).toEqual(["You discovered the clue: Torn Note."]);
+    expect(result.state.discoveredClueIds).toEqual(["torn-note"]);
+    expect(result.state).not.toBe(state);
+    expect(state.discoveredClueIds).toEqual([]);
+  });
+
+  it("rejects a clue that does not exist", () => {
+    const state = createInitialGameState(content);
+
+    const result = discoverClue(content, state, "missing-clue");
+
+    expect(result.messages).toEqual(['Clue "missing-clue" does not exist.']);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects a clue that is not in the current room", () => {
+    const state = createInitialGameState(content);
+
+    const result = discoverClue(content, state, "hidden-letter");
+
+    expect(result.messages).toEqual(["Hidden Letter is not in this room."]);
+    expect(result.state).toBe(state);
+  });
+
+  it("prevents discovering the same clue twice", () => {
+    const state = {
+      ...createInitialGameState(content),
+      discoveredClueIds: ["torn-note"],
+    };
+
+    const result = discoverClue(content, state, "torn-note");
+
+    expect(result.messages).toEqual([
+      "You have already discovered Torn Note.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects clue discovery after the game is completed", () => {
+    const state = {
+      ...createInitialGameState(content),
+      status: "completed" as const,
+    };
+
+    const result = discoverClue(content, state, "torn-note");
+
+    expect(result.messages).toEqual([
+      "The game is complete; you cannot discover clues.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+});
+
+describe("solvePuzzle", () => {
+  it("solves a puzzle and adds reward clues without duplicates", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+      discoveredClueIds: ["torn-note"],
+    };
+
+    const result = solvePuzzle(content, state, "locked-desk");
+
+    expect(result.messages).toEqual(["The desk clicks open."]);
+    expect(result.state.solvedPuzzleIds).toEqual(["locked-desk"]);
+    expect(result.state.discoveredClueIds).toEqual([
+      "torn-note",
+      "hidden-letter",
+    ]);
+    expect(result.state).not.toBe(state);
+    expect(state.solvedPuzzleIds).toEqual([]);
+  });
+
+  it("rejects a puzzle that does not exist", () => {
+    const state = createInitialGameState(content);
+
+    const result = solvePuzzle(content, state, "missing-puzzle");
+
+    expect(result.messages).toEqual(['Puzzle "missing-puzzle" does not exist.']);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects a puzzle outside the current room", () => {
+    const state = {
+      ...createInitialGameState(content),
+      currentRoomId: "library",
+    };
+
+    const result = solvePuzzle(content, state, "locked-desk");
+
+    expect(result.messages).toEqual(["The locked desk is not in this room."]);
+    expect(result.state).toBe(state);
+  });
+
+  it("requires the puzzle's item in the inventory", () => {
+    const state = createInitialGameState(content);
+
+    const result = solvePuzzle(content, state, "locked-desk");
+
+    expect(result.messages).toEqual([
+      'You need item "brass-key" to solve this puzzle.',
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("prevents solving a puzzle twice", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+      solvedPuzzleIds: ["locked-desk"],
+    };
+
+    const result = solvePuzzle(content, state, "locked-desk");
+
+    expect(result.messages).toEqual(["You have already solved this puzzle."]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects puzzle solving after the game is completed", () => {
+    const state = {
+      ...createInitialGameState(content),
+      status: "completed" as const,
+    };
+
+    const result = solvePuzzle(content, state, "locked-desk");
+
+    expect(result.messages).toEqual([
+      "The game is complete; you cannot solve puzzles.",
     ]);
     expect(result.state).toBe(state);
   });

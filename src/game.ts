@@ -1,9 +1,11 @@
 import type {
   Direction,
+  ClueId,
   GameCommandResult,
   GameState,
   ItemId,
   MysteryContent,
+  PuzzleId,
   RoomId,
 } from "./types.js";
 
@@ -179,5 +181,123 @@ export function examineItem(
   return {
     messages: [`${item.name}: ${item.description}`],
     state,
+  };
+}
+
+export function discoverClue(
+  content: MysteryContent,
+  state: GameState,
+  clueId: ClueId,
+): GameCommandResult {
+  if (state.status === "completed") {
+    return {
+      messages: ["The game is complete; you cannot discover clues."],
+      state,
+    };
+  }
+
+  const clue = content.clues.find((candidate) => candidate.id === clueId);
+  if (!clue) {
+    return {
+      messages: [`Clue "${clueId}" does not exist.`],
+      state,
+    };
+  }
+
+  const currentRoom = content.rooms.find(
+    (room) => room.id === state.currentRoomId,
+  );
+  if (!currentRoom) {
+    return {
+      messages: [`Current room "${state.currentRoomId}" could not be found.`],
+      state,
+    };
+  }
+
+  if (!currentRoom.clueIds.includes(clueId)) {
+    return {
+      messages: [`${clue.name} is not in this room.`],
+      state,
+    };
+  }
+
+  if (state.discoveredClueIds.includes(clueId)) {
+    return {
+      messages: [`You have already discovered ${clue.name}.`],
+      state,
+    };
+  }
+
+  return {
+    messages: [`You discovered the clue: ${clue.name}.`],
+    state: {
+      ...state,
+      discoveredClueIds: [...state.discoveredClueIds, clueId],
+    },
+  };
+}
+
+export function solvePuzzle(
+  content: MysteryContent,
+  state: GameState,
+  puzzleId: PuzzleId,
+): GameCommandResult {
+  if (state.status === "completed") {
+    return {
+      messages: ["The game is complete; you cannot solve puzzles."],
+      state,
+    };
+  }
+
+  const puzzle = content.puzzles.find(
+    (candidate) => candidate.id === puzzleId,
+  );
+  if (!puzzle) {
+    return {
+      messages: [`Puzzle "${puzzleId}" does not exist.`],
+      state,
+    };
+  }
+
+  const currentRoom = content.rooms.find(
+    (room) => room.id === state.currentRoomId,
+  );
+  if (!currentRoom) {
+    return {
+      messages: [`Current room "${state.currentRoomId}" could not be found.`],
+      state,
+    };
+  }
+
+  if (puzzle.roomId !== currentRoom.id) {
+    return {
+      messages: [`${puzzle.description} is not in this room.`],
+      state,
+    };
+  }
+
+  if (state.solvedPuzzleIds.includes(puzzleId)) {
+    return {
+      messages: ["You have already solved this puzzle."],
+      state,
+    };
+  }
+
+  if (!state.inventoryItemIds.includes(puzzle.requiredItemId)) {
+    return {
+      messages: [`You need item "${puzzle.requiredItemId}" to solve this puzzle.`],
+      state,
+    };
+  }
+
+  return {
+    messages: [puzzle.successMessage],
+    state: {
+      ...state,
+      solvedPuzzleIds: [...state.solvedPuzzleIds, puzzleId],
+      discoveredClueIds: [
+        ...new Set([...state.discoveredClueIds, ...puzzle.rewardClueIds]),
+      ],
+    },
   };
 }
