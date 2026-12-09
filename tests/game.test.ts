@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialGameState } from "../src/game.js";
+import { createInitialGameState, moveToRoom } from "../src/game.js";
 import type { MysteryContent } from "../src/types.js";
 
 const content: MysteryContent = {
@@ -35,6 +35,35 @@ describe("createInitialGameState", () => {
       visitedRoomIds: ["foyer"],
       storyFlags: [],
       status: "in-progress",
+    });
+  });
+
+  describe("moveToRoom", () => {
+    it("returns an updated state without mutating the original", () => {
+      const initialState = createInitialGameState(content);
+      const nextState = moveToRoom(initialState, "library");
+
+      expect(nextState).toEqual({
+        ...initialState,
+        currentRoomId: "library",
+        visitedRoomIds: ["foyer", "library"],
+      });
+      expect(nextState).not.toBe(initialState);
+      expect(initialState.currentRoomId).toBe("foyer");
+      expect(initialState.visitedRoomIds).toEqual(["foyer"]);
+    });
+
+    it("does not add a room to the visited list twice", () => {
+      const state = {
+        ...createInitialGameState(content),
+        currentRoomId: "library",
+        visitedRoomIds: ["foyer", "library"],
+      };
+
+      expect(moveToRoom(state, "library").visitedRoomIds).toEqual([
+        "foyer",
+        "library",
+      ]);
     });
   });
 

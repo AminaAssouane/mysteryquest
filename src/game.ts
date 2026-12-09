@@ -1,4 +1,4 @@
-import type { GameState, MysteryContent } from "./types.js";
+import type { GameState, MysteryContent, RoomId } from "./types.js";
 
 export function createInitialGameState(content: MysteryContent): GameState {
   const startingRoomExists = content.rooms.some(
@@ -20,5 +20,17 @@ export function createInitialGameState(content: MysteryContent): GameState {
     visitedRoomIds: [content.startingRoomId],
     storyFlags: [],
     status: "in-progress",
+  };
+}
+
+export function moveToRoom(state: GameState, targetRoomId: RoomId): GameState {
+  const visitedRoomIds = state.visitedRoomIds.includes(targetRoomId)
+    ? state.visitedRoomIds
+    : [...state.visitedRoomIds, targetRoomId];
+
+  return {
+    ...state,
+    currentRoomId: targetRoomId,
+    visitedRoomIds,
   };
 }
