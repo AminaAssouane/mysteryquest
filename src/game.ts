@@ -1,6 +1,8 @@
 import type {
   Direction,
   ClueId,
+  ChoiceId,
+  EndingDefinition,
   GameCommandResult,
   GameState,
   ItemId,
@@ -300,4 +302,133 @@ export function solvePuzzle(
       ],
     },
   };
+}
+
+export function makeChoice(
+  content: MysteryContent,
+  state: GameState,
+  choiceId: ChoiceId,
+): GameCommandResult {
+  if (state.status === "completed") {
+    return {
+      messages: ["The game is complete; you cannot make choices."],
+      state,
+    };
+  }
+
+  const choice = content.choices.find(
+    (candidate) => candidate.id === choiceId,
+  );
+  if (!choice) {
+    return {
+      messages: [`Choice "${choiceId}" does not exist.`],
+      state,
+    };
+  }
+
+  const currentRoom = content.rooms.find(
+    (room) => room.id === state.currentRoomId,
+  );
+  if (!currentRoom) {
+    return {
+      messages: [`Current room "${state.currentRoomId}" could not be found.`],
+      state,
+    };
+  }
+
+  if (choice.roomId !== currentRoom.id) {
+    return {
+      messages: [`${choice.text} is not available in this room.`],
+      state,
+    };
+  }
+
+  if (state.chosenChoiceIds.includes(choiceId)) {
+    return {
+      messages: ["You have already made this choice."],
+      state,
+    };
+  }
+
+  const missingClueIds = choice.requiredClueIds.filter(
+    (requiredClueId) => !state.discoveredClueIds.includes(requiredClueId),
+  );
+  const missingItemIds = choice.requiredItemIds.filter(
+    (requiredItemId) => !state.inventoryItemIds.includes(requiredItemId),
+  );
+  const unmetRequirements: string[] = [];
+
+  if (missingClueIds.length > 0) {
+    unmetRequirements.push(
+      `You need these clues first: ${missingClueIds.join(", ")}.`,
+    );
+  }
+  if (missingItemIds.length > 0) {
+    unmetRequirements.push(
+      `You need these items first: ${missingItemIds.join(", ")}.`,
+    );
+  }
+  if (unmetRequirements.length > 0) {
+    return {
+      messages: unmetRequirements,
+      state,
+    };
+  }
+
+  const storyFlags = [
+    ...new Set([...state.storyFlags, ...choice.flagsToSet]),
+  ];
+
+  if (choice.endingId !== undefined) {
+    const ending = content.endings.find(
+      (candidate) => candidate.id === choice.endingId,
+    );
+    if (!ending) {
+      return {
+        messages: [`Ending "${choice.endingId}" does not exist.`],
+        state,
+      };
+    }
+
+    const missingFlags = ending.requiredFlags.filter(
+      (requiredFlag) => !storyFlags.includes(requiredFlag),
+    );
+    if (missingFlags.length > 0) {
+      return {
+        messages: [
+          `You need these story flags first: ${missingFlags.join(", ")}.`,
+        ],
+        state,
+      };
+    }
+
+    return {
+      messages: [choice.outcome],
+      state: {
+        ...state,
+        chosenChoiceIds: [...state.chosenChoiceIds, choiceId],
+        storyFlags,
+        status: "completed",
+        endingId: ending.id,
+      },
+    };
+  }
+
+  return {
+    messages: [choice.outcome],
+    state: {
+      ...state,
+      chosenChoiceIds: [...state.chosenChoiceIds, choiceId],
+      storyFlags,
+    },
+  };
+}
+
+export function getAvailableEndings(
+  content: MysteryContent,
+  state: GameState,
+): readonly EndingDefinition[] {
+  return content.endings.filter((ending) =>
+    ending.requiredFlags.every((flag) => state.storyFlags.includes(flag)),
+  );
 }

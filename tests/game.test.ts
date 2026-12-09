@@ -4,6 +4,8 @@ import {
   createInitialGameState,
   discoverClue,
   examineItem,
+  getAvailableEndings,
+  makeChoice,
   movePlayer,
   moveToRoom,
   removeItemFromInventory,
@@ -24,7 +26,7 @@ const content: MysteryContent = {
       itemIds: ["brass-key"],
       clueIds: ["torn-note"],
       puzzleIds: ["locked-desk"],
-      choiceIds: [],
+      choiceIds: ["truth-choice", "search-choice"],
     },
     {
       id: "library",
@@ -71,8 +73,41 @@ const content: MysteryContent = {
       successMessage: "The desk clicks open.",
     },
   ],
-  choices: [],
-  endings: [],
+  choices: [
+    {
+      id: "truth-choice",
+      roomId: "foyer",
+      text: "Confront the suspect",
+      requiredClueIds: ["torn-note"],
+      requiredItemIds: ["brass-key"],
+      outcome: "You confront the suspect with the evidence.",
+      flagsToSet: ["truth-known", "existing-flag", "truth-known"],
+      endingId: "truth-ending",
+    },
+    {
+      id: "search-choice",
+      roomId: "foyer",
+      text: "Search the foyer",
+      requiredClueIds: [],
+      requiredItemIds: [],
+      outcome: "You begin searching the foyer.",
+      flagsToSet: ["search-started"],
+    },
+  ],
+  endings: [
+    {
+      id: "truth-ending",
+      title: "The Truth Revealed",
+      description: "The mystery is solved.",
+      requiredFlags: ["truth-known"],
+    },
+    {
+      id: "secret-ending",
+      title: "A Hidden Ending",
+      description: "A secret path is uncovered.",
+      requiredFlags: ["secret-known"],
+    },
+  ],
 };
 
 describe("createInitialGameState", () => {
@@ -452,5 +487,160 @@ describe("solvePuzzle", () => {
       "The game is complete; you cannot solve puzzles.",
     ]);
     expect(result.state).toBe(state);
+  });
+});
+
+describe("makeChoice", () => {
+  it("applies a valid choice and completes its satisfied ending immutably", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+      discoveredClueIds: ["torn-note"],
+      storyFlags: ["existing-flag"],
+    };
+
+    const result = makeChoice(content, state, "truth-choice");
+
+    expect(result.messages).toEqual([
+      "You confront the suspect with the evidence.",
+    ]);
+    expect(result.state.chosenChoiceIds).toEqual(["truth-choice"]);
+    expect(result.state.storyFlags).toEqual(["existing-flag", "truth-known"]);
+    expect(result.state.status).toBe("completed");
+    expect(result.state.endingId).toBe("truth-ending");
+    expect(state.chosenChoiceIds).toEqual([]);
+    expect(state.status).toBe("in-progress");
+  });
+
+  it("rejects an unknown choice without changing state", () => {
+    const state = createInitialGameState(content);
+
+    const result = makeChoice(content, state, "missing-choice");
+
+    expect(result.messages).toEqual(['Choice "missing-choice" does not exist.']);
+    expect(result.state).toBe(state);
+  });
+
+  it("applies a valid choice without an ending and adds its story flag", () => {
+    const state = createInitialGameState(content);
+
+    const result = makeChoice(content, state, "search-choice");
+
+    expect(result.messages).toEqual(["You begin searching the foyer."]);
+    expect(result.state.chosenChoiceIds).toEqual(["search-choice"]);
+    expect(result.state.storyFlags).toEqual(["search-started"]);
+    expect(result.state.status).toBe("in-progress");
+    expect(result.state.endingId).toBeUndefined();
+  });
+
+  it("rejects a choice that belongs to another room", () => {
+    const state = {
+      ...createInitialGameState(content),
+      currentRoomId: "library",
+    };
+
+    const result = makeChoice(content, state, "truth-choice");
+
+    expect(result.messages).toEqual([
+      "Confront the suspect is not available in this room.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("reports missing clues and items without changing state", () => {
+    const state = createInitialGameState(content);
+
+    const result = makeChoice(content, state, "truth-choice");
+
+    expect(result.messages).toEqual([
+      "You need these clues first: torn-note.",
+      "You need these items first: brass-key.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("prevents selecting the same choice twice", () => {
+    const state = {
+      ...createInitialGameState(content),
+      chosenChoiceIds: ["truth-choice"],
+    };
+
+    const result = makeChoice(content, state, "truth-choice");
+
+    expect(result.messages).toEqual(["You have already made this choice."]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects choices after the game is completed", () => {
+    const state = {
+      ...createInitialGameState(content),
+      status: "completed" as const,
+    };
+
+    const result = makeChoice(content, state, "truth-choice");
+
+    expect(result.messages).toEqual([
+      "The game is complete; you cannot make choices.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("rejects a choice when its ending is missing", () => {
+    const contentWithMissingEnding: MysteryContent = {
+      ...content,
+      choices: content.choices.map((choice) => ({
+        ...choice,
+        endingId: "missing-ending",
+      })),
+    };
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+      discoveredClueIds: ["torn-note"],
+    };
+
+    const result = makeChoice(
+      contentWithMissingEnding,
+      state,
+      "truth-choice",
+    );
+
+    expect(result.messages).toEqual(['Ending "missing-ending" does not exist.']);
+    expect(result.state).toBe(state);
+  });
+
+  it("does not apply a choice when its ending flags are unmet", () => {
+    const contentWithUnmetEnding: MysteryContent = {
+      ...content,
+      choices: content.choices.map((choice) => ({
+        ...choice,
+        flagsToSet: [],
+      })),
+    };
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+      discoveredClueIds: ["torn-note"],
+    };
+
+    const result = makeChoice(contentWithUnmetEnding, state, "truth-choice");
+
+    expect(result.messages).toEqual([
+      "You need these story flags first: truth-known.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+});
+
+describe("getAvailableEndings", () => {
+  it("returns only endings whose required flags are all present", () => {
+    const state = {
+      ...createInitialGameState(content),
+      storyFlags: ["truth-known"],
+    };
+
+    expect(getAvailableEndings(content, state).map((ending) => ending.id)).toEqual([
+      "truth-ending",
+    ]);
   });
 });
