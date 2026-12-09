@@ -3,6 +3,7 @@ import type {
   ClueId,
   ChoiceId,
   EndingDefinition,
+  GameCommand,
   GameCommandResult,
   GameState,
   ItemId,
@@ -431,4 +432,162 @@ export function getAvailableEndings(
   return content.endings.filter((ending) =>
     ending.requiredFlags.every((flag) => state.storyFlags.includes(flag)),
   );
+}
+
+export function executeCommand(
+  content: MysteryContent,
+  state: GameState,
+  command: GameCommand,
+): GameCommandResult {
+  switch (command.type) {
+    case "look": {
+      const currentRoom = content.rooms.find(
+        (room) => room.id === state.currentRoomId,
+      );
+      if (!currentRoom) {
+        return {
+          messages: [`Current room "${state.currentRoomId}" could not be found.`],
+          state,
+        };
+      }
+
+      const exits = Object.entries(currentRoom.exits).map(
+        ([direction, destinationRoomId]) => {
+          const destinationRoom = content.rooms.find(
+            (room) => room.id === destinationRoomId,
+          );
+          return `${direction}: ${destinationRoom?.name ?? destinationRoomId}`;
+        },
+      );
+      const items = currentRoom.itemIds
+        .filter((itemId) => !state.inventoryItemIds.includes(itemId))
+        .map(
+          (itemId) =>
+            content.items.find((item) => item.id === itemId)?.name ?? itemId,
+        );
+      const clues = currentRoom.clueIds
+        .filter((clueId) => !state.discoveredClueIds.includes(clueId))
+        .map(
+          (clueId) =>
+            content.clues.find((clue) => clue.id === clueId)?.name ?? clueId,
+        );
+      const puzzles = currentRoom.puzzleIds
+        .filter((puzzleId) => !state.solvedPuzzleIds.includes(puzzleId))
+        .map(
+          (puzzleId) =>
+            content.puzzles.find((puzzle) => puzzle.id === puzzleId)
+              ?.description ?? puzzleId,
+        );
+
+      return {
+        messages: [
+          `${currentRoom.name}: ${currentRoom.description}`,
+          `Exits: ${exits.join(", ") || "none"}`,
+          `Items: ${items.join(", ") || "none"}`,
+          `Clues: ${clues.join(", ") || "none"}`,
+          `Puzzles: ${puzzles.join(", ") || "none"}`,
+        ],
+        state,
+      };
+    }
+
+    case "move":
+      return movePlayer(content, state, command.direction);
+
+    case "examine": {
+      const target = command.target.trim().toLowerCase();
+      const item = content.items.find(
+        (candidate) =>
+          candidate.id.toLowerCase() === target ||
+          candidate.name.toLowerCase() === target,
+      );
+      if (item) {
+        return examineItem(content, state, item.id);
+      }
+
+      const clue = content.clues.find(
+        (candidate) =>
+          candidate.id.toLowerCase() === target ||
+          candidate.name.toLowerCase() === target,
+      );
+      if (clue) {
+        if (state.status === "completed") {
+          return {
+            messages: ["The game is complete; you cannot examine clues."],
+            state,
+          };
+        }
+
+        return {
+          messages: [`${clue.name}: ${clue.description}`],
+          state,
+        };
+      }
+
+      return {
+        messages: [`No item or clue matching "${command.target}" was found.`],
+        state,
+      };
+    }
+
+    case "take":
+      return takeItem(content, state, command.itemId);
+
+    case "use": {
+      if (state.status === "completed") {
+        return solvePuzzle(content, state, command.puzzleId);
+      }
+
+      const item = content.items.find(
+        (candidate) => candidate.id === command.itemId,
+      );
+      if (!item) {
+        return {
+          messages: [`Item "${command.itemId}" does not exist.`],
+          state,
+        };
+      }
+
+      const puzzle = content.puzzles.find(
+        (candidate) => candidate.id === command.puzzleId,
+      );
+      if (!puzzle) {
+        return solvePuzzle(content, state, command.puzzleId);
+      }
+      if (puzzle.requiredItemId !== item.id) {
+        return {
+          messages: [`${item.name} cannot be used to solve ${puzzle.description}.`],
+          state,
+        };
+      }
+
+      return solvePuzzle(content, state, command.puzzleId);
+    }
+
+    case "choose":
+      return makeChoice(content, state, command.choiceId);
+
+    case "inventory": {
+      const inventory = state.inventoryItemIds.map(
+        (itemId) =>
+          content.items.find((item) => item.id === itemId)?.name ?? itemId,
+      );
+      return {
+        messages: [
+          inventory.length > 0
+            ? `Inventory: ${inventory.join(", ")}`
+            : "Your inventory is empty.",
+        ],
+        state,
+      };
+    }
+
+    default: {
+      const exhaustiveCheck: never = command;
+      return {
+        messages: [`Unsupported command: ${String(exhaustiveCheck)}`],
+        state,
+      };
+    }
+  }
 }

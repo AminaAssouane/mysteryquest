@@ -4,6 +4,7 @@ import {
   createInitialGameState,
   discoverClue,
   examineItem,
+  executeCommand,
   getAvailableEndings,
   makeChoice,
   movePlayer,
@@ -642,5 +643,148 @@ describe("getAvailableEndings", () => {
     expect(getAvailableEndings(content, state).map((ending) => ending.id)).toEqual([
       "truth-ending",
     ]);
+  });
+});
+
+describe("executeCommand", () => {
+  it("looks at the current room and lists available content", () => {
+    const state = createInitialGameState(content);
+
+    const result = executeCommand(content, state, { type: "look" });
+
+    expect(result.messages).toEqual([
+      "Foyer: A quiet entrance hall.",
+      "Exits: north: Library",
+      "Items: Brass Key",
+      "Clues: Torn Note",
+      "Puzzles: The locked desk",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("dispatches movement to movePlayer", () => {
+    const state = createInitialGameState(content);
+
+    const result = executeCommand(content, state, {
+      type: "move",
+      direction: "north",
+    });
+
+    expect(result.messages).toEqual(["You move north."]);
+    expect(result.state.currentRoomId).toBe("library");
+    expect(state.currentRoomId).toBe("foyer");
+  });
+
+  it("examines items by name and clues by ID", () => {
+    const state = createInitialGameState(content);
+
+    expect(
+      executeCommand(content, state, {
+        type: "examine",
+        target: "Brass Key",
+      }).messages,
+    ).toEqual(["Brass Key: A small key with a worn handle."]);
+    expect(
+      executeCommand(content, state, {
+        type: "examine",
+        target: "torn-note",
+      }).messages,
+    ).toEqual([
+      "Torn Note: A note with the words 'look beneath the desk'.",
+    ]);
+  });
+
+  it("returns a clear message for an unknown examine target", () => {
+    const state = createInitialGameState(content);
+
+    const result = executeCommand(content, state, {
+      type: "examine",
+      target: "unknown",
+    });
+
+    expect(result.messages).toEqual([
+      'No item or clue matching "unknown" was found.',
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("dispatches taking an item", () => {
+    const state = createInitialGameState(content);
+
+    const result = executeCommand(content, state, {
+      type: "take",
+      itemId: "brass-key",
+    });
+
+    expect(result.messages).toEqual(["You picked up Brass Key."]);
+    expect(result.state.inventoryItemIds).toEqual(["brass-key"]);
+  });
+
+  it("validates the requested item before solving a puzzle", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["silver-watch"],
+    };
+
+    const result = executeCommand(content, state, {
+      type: "use",
+      itemId: "silver-watch",
+      puzzleId: "locked-desk",
+    });
+
+    expect(result.messages).toEqual([
+      "Silver Watch cannot be used to solve The locked desk.",
+    ]);
+    expect(result.state).toBe(state);
+  });
+
+  it("dispatches using an item to solve a puzzle", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+    };
+
+    const result = executeCommand(content, state, {
+      type: "use",
+      itemId: "brass-key",
+      puzzleId: "locked-desk",
+    });
+
+    expect(result.messages).toEqual(["The desk clicks open."]);
+    expect(result.state.solvedPuzzleIds).toEqual(["locked-desk"]);
+  });
+
+  it("dispatches a story choice", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+      discoveredClueIds: ["torn-note"],
+    };
+
+    const result = executeCommand(content, state, {
+      type: "choose",
+      choiceId: "truth-choice",
+    });
+
+    expect(result.messages).toEqual([
+      "You confront the suspect with the evidence.",
+    ]);
+    expect(result.state.status).toBe("completed");
+  });
+
+  it("displays the player's inventory", () => {
+    const state = {
+      ...createInitialGameState(content),
+      inventoryItemIds: ["brass-key"],
+    };
+
+    expect(
+      executeCommand(content, state, { type: "inventory" }).messages,
+    ).toEqual(["Inventory: Brass Key"]);
+    expect(
+      executeCommand(content, createInitialGameState(content), {
+        type: "inventory",
+      }).messages,
+    ).toEqual(["Your inventory is empty."]);
   });
 });
