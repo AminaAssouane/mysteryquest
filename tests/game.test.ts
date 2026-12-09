@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   addItemToInventory,
   createInitialGameState,
+  movePlayer,
   moveToRoom,
+  removeItemFromInventory,
 } from "../src/game.js";
 import type { MysteryContent } from "../src/types.js";
 
@@ -14,7 +16,17 @@ const content: MysteryContent = {
       id: "foyer",
       name: "Foyer",
       description: "A quiet entrance hall.",
-      exits: {},
+      exits: { north: "library" },
+      itemIds: [],
+      clueIds: [],
+      puzzleIds: [],
+      choiceIds: [],
+    },
+    {
+      id: "library",
+      name: "Library",
+      description: "A quiet library.",
+      exits: { south: "foyer" },
       itemIds: [],
       clueIds: [],
       puzzleIds: [],
@@ -64,6 +76,33 @@ describe("createInitialGameState", () => {
     });
   });
 
+  describe("removeItemFromInventory", () => {
+    it("removes the specified item without mutating the original state", () => {
+      const state = {
+        ...createInitialGameState(content),
+        inventoryItemIds: ["brass-key", "old-letter"],
+      };
+
+      const nextState = removeItemFromInventory(state, "brass-key");
+
+      expect(nextState.inventoryItemIds).toEqual(["old-letter"]);
+      expect(nextState).not.toBe(state);
+      expect(state.inventoryItemIds).toEqual(["brass-key", "old-letter"]);
+    });
+
+    it("leaves the inventory unchanged when the item is absent", () => {
+      const state = {
+        ...createInitialGameState(content),
+        inventoryItemIds: ["old-letter"],
+      };
+
+      const nextState = removeItemFromInventory(state, "brass-key");
+
+      expect(nextState.inventoryItemIds).toBe(state.inventoryItemIds);
+      expect(state.inventoryItemIds).toEqual(["old-letter"]);
+    });
+  });
+
   describe("moveToRoom", () => {
     it("returns an updated state without mutating the original", () => {
       const initialState = createInitialGameState(content);
@@ -98,4 +137,53 @@ describe("createInitialGameState", () => {
       createInitialGameState({ ...content, startingRoomId: "missing" }),
     ).toThrow('Starting room "missing" does not exist in mystery "The Missing Heirloom".');
   });
+});
+
+describe("movePlayer", () => {
+    it("moves to the exit and records the destination room", () => {
+      const state = createInitialGameState(content);
+
+      const result = movePlayer(content, state, "north");
+
+      expect(result.messages).toEqual(["You move north."]);
+      expect(result.state).toEqual({
+        ...state,
+        currentRoomId: "library",
+        visitedRoomIds: ["foyer", "library"],
+      });
+      expect(state.currentRoomId).toBe("foyer");
+    });
+
+    it("preserves state when there is no exit in the requested direction", () => {
+      const state = createInitialGameState(content);
+
+      const result = movePlayer(content, state, "west");
+
+      expect(result.messages).toEqual(["There is no exit to the west."]);
+      expect(result.state).toBe(state);
+    });
+
+    it("rejects movement after the game is completed", () => {
+      const state = {
+        ...createInitialGameState(content),
+        status: "completed" as const,
+      };
+
+      const result = movePlayer(content, state, "north");
+
+      expect(result.messages).toEqual(["The game is complete; you cannot move."]);
+      expect(result.state).toBe(state);
+    });
+
+    it("does not add an already visited destination again", () => {
+      const state = {
+        ...createInitialGameState(content),
+        currentRoomId: "library",
+        visitedRoomIds: ["foyer", "library"],
+      };
+
+      const result = movePlayer(content, state, "south");
+
+      expect(result.state.visitedRoomIds).toEqual(["foyer", "library"]);
+    });
 });
